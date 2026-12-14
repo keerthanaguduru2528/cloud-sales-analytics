@@ -34,8 +34,9 @@ def test_assertions_parse_as_bigquery():
     body = re.sub(r"--[^\n]*", "", (ROOT / "tests/data_quality_tests.sql").read_text())
     asserts = [s.strip() for s in body.split(";") if s.strip()]
     assert len(asserts) >= 8
-    body2 = re.sub(r"--[^\n]*", "", (ROOT / "tests/star_schema_tests.sql").read_text())
-    asserts += [s.strip() for s in body2.split(";") if s.strip()]
+    for extra in ("tests/star_schema_tests.sql", "tests/analytics_tests.sql"):
+        body2 = re.sub(r"--[^\n]*", "", (ROOT / extra).read_text())
+        asserts += [s.strip() for s in body2.split(";") if s.strip()]
     for a in asserts:
         m = re.match(r"ASSERT\s+(.*)\s+AS\s+'([^']*)'\s*$", a, re.S)
         assert m, a[:60]
@@ -152,6 +153,8 @@ def test_model_runs_after_dq_gate_and_before_tests():
     model = [i for i, f in enumerate(files) if f.startswith("sql/transformations/")]
     assert model and min(model) > gate
     assert max(model) < files.index("tests/star_schema_tests.sql")
+    marts = [i for i, f in enumerate(files) if f.startswith("sql/analytics/marts/")]
+    assert marts and min(marts) > files.index("tests/star_schema_tests.sql")
     assert [files[i] for i in model] == sorted(files[i] for i in model)  # 00..06 order
 
 
@@ -160,3 +163,29 @@ def test_fact_is_not_time_unit_partitioned():
     sql = (ROOT / "sql/transformations/05_fact_sales.sql").read_text()
     assert "PARTITION BY RANGE_BUCKET(order_month" in sql
     assert "PARTITION BY DATE_TRUNC" not in re.sub(r"--[^\n]*", "", sql)
+
+
+QUERY_FILES = sorted((ROOT / "sql/analytics/queries").glob("q*.sql"))
+
+
+def test_fifteen_queries_with_documented_headers():
+    assert len(QUERY_FILES) == 15
+    for f in QUERY_FILES:
+        text = f.read_text()
+        for section in ("BUSINESS QUESTION", "TECHNIQUES", "STEP BY STEP",
+                        "EXPECTED OUTPUT", "OPTIMISATION"):
+            assert section in text, f"{f.name} missing {section}"
+
+
+@pytest.mark.parametrize("query", QUERY_FILES, ids=lambda p: p.stem)
+def test_queries_parse_as_bigquery(query):
+    sqlglot = pytest.importorskip("sqlglot")
+    assert sqlglot.parse(query.read_text(), read="bigquery")
+
+
+def test_required_techniques_are_covered():
+    allsql = " ".join(f.read_text().upper() for f in QUERY_FILES)
+    for kw in ("INNER JOIN", "LEFT JOIN", "WITH ", "OVER (", "CASE", "RANK()",
+               "DENSE_RANK()", "LAG(", "LEAD(", "ROW_NUMBER()", "QUALIFY",
+               "(SELECT", "DATE_DIFF", "EXTRACT(", "SUM(", "COUNT(DISTINCT"):
+        assert kw in allsql, f"technique not demonstrated: {kw}"

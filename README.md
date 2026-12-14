@@ -10,6 +10,7 @@ Automated sales analytics pipeline on **Google BigQuery (raw / staging / analyti
 | 2. Validation & profiling, sandbox ingestion into BigQuery raw layer | ✅ |
 | 3. Staging layer, quarantine, data-quality framework, pipeline runner | ✅ |
 | 4. Star schema (fact + 4 dimensions), keys, constraints, integrity tests | ✅ |
-| 5. Analytics marts + 15 advanced SQL queries | ⏳ |
+| 5. Analytics marts (6) + 15 documented analytical queries + reconciliation tests | ✅ |
+| 6. Automation (GitHub Actions) | ⏳ |
 
 Setup: see [docs/setup_guide.md](docs/setup_guide.md).

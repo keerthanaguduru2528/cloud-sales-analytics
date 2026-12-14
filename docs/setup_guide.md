@@ -59,6 +59,13 @@ bq query --use_legacy_sql=false "SELECT 'fact_sales' t, COUNT(*) n FROM sales_an
 bq query --use_legacy_sql=false "SELECT partition_id, total_rows FROM sales_analytics.INFORMATION_SCHEMA.PARTITIONS WHERE table_name = 'fact_sales' ORDER BY partition_id LIMIT 6"
 ```
 
+## 6. Analytics marts and queries
+```powershell
+python pipeline/run_pipeline.py                 # 20 steps incl. marts + reconciliation tests
+python pipeline/run_queries.py                  # 15 queries -> reports/query_results/
+Get-Content reports\query_results\SUMMARY.md
+```
+
 ## Appendix: production path (requires billing, not deployed)
 ```bash
 gcloud storage buckets create gs://${PROJECT_ID}-sales-lake --location=asia-south1 \

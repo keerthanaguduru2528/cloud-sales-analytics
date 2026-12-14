@@ -55,10 +55,18 @@ PIPELINE: list[tuple[str, str]] = [
     ("model",   "sql/transformations/04_dim_region.sql"),
     ("model",   "sql/transformations/05_fact_sales.sql"),
     ("model",   "sql/transformations/06_constraints.sql"),
+    # ---- model integrity is proven BEFORE marts are built on top of it ----
+    ("model",   "tests/star_schema_tests.sql"),
+    ("marts",   "sql/analytics/marts/01_mart_sales_enriched.sql"),
+    ("marts",   "sql/analytics/marts/02_mart_kpi_monthly.sql"),
+    ("marts",   "sql/analytics/marts/03_mart_product_yearly.sql"),
+    ("marts",   "sql/analytics/marts/04_mart_region_yearly.sql"),
+    ("marts",   "sql/analytics/marts/05_mart_customer_metrics.sql"),
+    ("marts",   "sql/analytics/marts/06_mart_customer_monthly.sql"),
     ("tests",   "tests/data_quality_tests.sql"),
-    ("tests",   "tests/star_schema_tests.sql"),
+    ("tests",   "tests/analytics_tests.sql"),
 ]
-STAGES = ["staging", "dq", "model", "tests"]
+STAGES = ["staging", "dq", "model", "marts", "tests"]
 
 PIPELINE_RUNS_SCHEMA = [
     ("run_id", "STRING"), ("step_order", "INT64"), ("stage", "STRING"),
