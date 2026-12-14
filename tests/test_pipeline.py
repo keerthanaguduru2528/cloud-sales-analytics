@@ -34,6 +34,8 @@ def test_assertions_parse_as_bigquery():
     body = re.sub(r"--[^\n]*", "", (ROOT / "tests/data_quality_tests.sql").read_text())
     asserts = [s.strip() for s in body.split(";") if s.strip()]
     assert len(asserts) >= 8
+    body2 = re.sub(r"--[^\n]*", "", (ROOT / "tests/star_schema_tests.sql").read_text())
+    asserts += [s.strip() for s in body2.split(";") if s.strip()]
     for a in asserts:
         m = re.match(r"ASSERT\s+(.*)\s+AS\s+'([^']*)'\s*$", a, re.S)
         assert m, a[:60]
@@ -130,7 +132,8 @@ def test_failed_step_stops_downstream_and_is_logged(monkeypatch):
 def test_blocking_dq_failure_triggers_gate(monkeypatch):
     client, appended = make_client([dq_row("ROW_COUNT_RECONCILES", "BLOCKING", "FAIL")])
     assert run(monkeypatch, client) == 2
-    assert "tests/data_quality_tests.sql" not in [r["sql_file"] for r in appended["pipeline_runs"]]
+    ran = [r["sql_file"] for r in appended["pipeline_runs"]]
+    assert not any(f.startswith(("sql/transformations", "tests/")) for f in ran)  # model not rebuilt
 
 
 def test_placeholder_project_is_rejected(monkeypatch):
@@ -141,3 +144,19 @@ def test_placeholder_project_is_rejected(monkeypatch):
 def test_unknown_stage_is_rejected(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["x", "--project", "p", "--steps", "nope"])
     assert rp.main() == 3
+
+
+def test_model_runs_after_dq_gate_and_before_tests():
+    files = [f for _, f in rp.PIPELINE]
+    gate = files.index("sql/data_quality/02_dq_results.sql")
+    model = [i for i, f in enumerate(files) if f.startswith("sql/transformations/")]
+    assert model and min(model) > gate
+    assert max(model) < files.index("tests/star_schema_tests.sql")
+    assert [files[i] for i in model] == sorted(files[i] for i in model)  # 00..06 order
+
+
+def test_fact_is_not_time_unit_partitioned():
+    """ADR-005: time-unit partitions on 2011-2014 dates would expire instantly in the sandbox."""
+    sql = (ROOT / "sql/transformations/05_fact_sales.sql").read_text()
+    assert "PARTITION BY RANGE_BUCKET(order_month" in sql
+    assert "PARTITION BY DATE_TRUNC" not in re.sub(r"--[^\n]*", "", sql)

@@ -53,6 +53,12 @@ bq query --use_legacy_sql=false "SELECT rule_id, severity, violations, status FR
 bq query --use_legacy_sql=false "SELECT step_order, sql_file, status, duration_s, bytes_processed FROM sales_dq.pipeline_runs ORDER BY started_at DESC LIMIT 5"
 ```
 
+## 5. Verify the star schema
+```powershell
+bq query --use_legacy_sql=false "SELECT 'fact_sales' t, COUNT(*) n FROM sales_analytics.fact_sales UNION ALL SELECT 'dim_date', COUNT(*) FROM sales_analytics.dim_date UNION ALL SELECT 'dim_customer', COUNT(*) FROM sales_analytics.dim_customer UNION ALL SELECT 'dim_product', COUNT(*) FROM sales_analytics.dim_product UNION ALL SELECT 'dim_region', COUNT(*) FROM sales_analytics.dim_region"
+bq query --use_legacy_sql=false "SELECT partition_id, total_rows FROM sales_analytics.INFORMATION_SCHEMA.PARTITIONS WHERE table_name = 'fact_sales' ORDER BY partition_id LIMIT 6"
+```
+
 ## Appendix: production path (requires billing, not deployed)
 ```bash
 gcloud storage buckets create gs://${PROJECT_ID}-sales-lake --location=asia-south1 \

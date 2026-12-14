@@ -80,3 +80,16 @@ two outputs can never drift apart. Invariant, enforced by a SQL test:
 first failure, logs every step to `sales_dq.pipeline_runs`, appends DQ results to
 `sales_dq.dq_results_history`, and fails the run if a BLOCKING rule fails.
 Phase 7 schedules this same runner in GitHub Actions.
+
+### ADR-005: Integer-range partitioning for `fact_sales`
+**Status:** Accepted, 2026-12-14
+
+**Context.** Without billing, time-unit partitions expire 60 days after the partition's
+date *value*, and writing rows into partitions already older than that expires them
+immediately. Orders are dated 2011-2014, so `PARTITION BY order_date` would delete every row.
+
+**Decision.** Partition on `order_month` (INT64, YYYYMM) with `RANGE_BUCKET`; cluster on
+`order_date, region_key, product_key`. A test asserts no row falls outside the range.
+
+**Consequences.** Monthly pruning needs filters on `order_month`; `order_date` filters use
+clustering. With billing, switch to `PARTITION BY DATE_TRUNC(order_date, MONTH)`.

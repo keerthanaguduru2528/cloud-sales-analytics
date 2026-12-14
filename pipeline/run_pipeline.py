@@ -47,9 +47,18 @@ PIPELINE: list[tuple[str, str]] = [
     ("staging", "sql/staging/02_stg_views.sql"),
     ("dq",      "sql/data_quality/01_dq_rules.sql"),
     ("dq",      "sql/data_quality/02_dq_results.sql"),
+    # ---- DQ gate runs here: the model is only rebuilt from data that passed ----
+    ("model",   "sql/transformations/00_key_functions.sql"),
+    ("model",   "sql/transformations/01_dim_date.sql"),
+    ("model",   "sql/transformations/02_dim_customer.sql"),
+    ("model",   "sql/transformations/03_dim_product.sql"),
+    ("model",   "sql/transformations/04_dim_region.sql"),
+    ("model",   "sql/transformations/05_fact_sales.sql"),
+    ("model",   "sql/transformations/06_constraints.sql"),
     ("tests",   "tests/data_quality_tests.sql"),
+    ("tests",   "tests/star_schema_tests.sql"),
 ]
-STAGES = ["staging", "dq", "tests"]
+STAGES = ["staging", "dq", "model", "tests"]
 
 PIPELINE_RUNS_SCHEMA = [
     ("run_id", "STRING"), ("step_order", "INT64"), ("stage", "STRING"),
