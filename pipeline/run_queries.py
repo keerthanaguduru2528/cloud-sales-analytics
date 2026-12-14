@@ -33,6 +33,14 @@ PLACEHOLDER_PROJECTS = {"", "your-project-id"}
 USD_PER_TIB = 6.25
 
 
+# Cost guard: every query job from this client is capped. A query that would bill
+# more than MAX_BYTES_BILLED is rejected by BigQuery BEFORE it runs (costs nothing).
+DEFAULT_MAX_BYTES_BILLED = 1_000_000_000  # 1 GB; override with env MAX_BYTES_BILLED
+
+
+def max_bytes_billed() -> int:
+    return int(os.getenv("MAX_BYTES_BILLED", DEFAULT_MAX_BYTES_BILLED))
+
 def load_env_file(path: Path = REPO_ROOT / ".env") -> None:
     if not path.is_file():
         return
@@ -76,7 +84,10 @@ def main() -> int:
         return 3
 
     from google.cloud import bigquery
-    client = bigquery.Client(project=args.project, location=args.location)
+    client = bigquery.Client(
+        project=args.project, location=args.location,
+        default_query_job_config=bigquery.QueryJobConfig(
+            maximum_bytes_billed=max_bytes_billed()))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     summary, failures = [], 0
 

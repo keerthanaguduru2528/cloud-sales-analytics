@@ -77,6 +77,12 @@ Then in GitHub → Settings → Secrets and variables → Actions:
 
 Run it: Actions → *Weekly sales pipeline* → *Run workflow*. Details: [automation.md](automation.md).
 
+## 8. Optimisation benchmark
+```powershell
+python benchmark/run_benchmark.py      # ~3-5 min; writes docs/benchmark_results.md
+```
+See [optimization.md](optimization.md) and [security_and_cost.md](security_and_cost.md).
+
 ## Appendix: production path (requires billing, not deployed)
 ```bash
 gcloud storage buckets create gs://${PROJECT_ID}-sales-lake --location=asia-south1 \

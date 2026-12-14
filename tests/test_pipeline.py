@@ -83,7 +83,8 @@ def make_client(dq_rows, fail_on=None):
     appended = {}
 
     class Client:
-        def __init__(self, project=None, location=None):
+        def __init__(self, project=None, location=None, **kwargs):
+            Client.kwargs = kwargs
             pass
 
         def query(self, sql):
@@ -220,3 +221,10 @@ def test_query_runner_reads_columns_from_result_not_job(monkeypatch, tmp_path):
         assert rq.main() == 0
     assert (tmp_path / "q01_revenue_by_month.csv").read_text().startswith("year_month,revenue")
     assert "| q01_revenue_by_month | OK | 1 |" in (tmp_path / "SUMMARY.md").read_text()
+
+
+def test_runner_caps_bytes_billed_on_every_query(monkeypatch):
+    client, _ = make_client([dq_row("ROW_COUNT_RECONCILES", "BLOCKING", "PASS")])
+    monkeypatch.setenv("MAX_BYTES_BILLED", "123456789")
+    assert run(monkeypatch, client) == 0
+    assert client.kwargs["default_query_job_config"].maximum_bytes_billed == 123456789

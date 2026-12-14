@@ -132,6 +132,14 @@ INGESTION_LOG_SCHEMA = [
 ]
 
 
+# Cost guard: every query job from this client is capped. A query that would bill
+# more than MAX_BYTES_BILLED is rejected by BigQuery BEFORE it runs (costs nothing).
+DEFAULT_MAX_BYTES_BILLED = 1_000_000_000  # 1 GB; override with env MAX_BYTES_BILLED
+
+
+def max_bytes_billed() -> int:
+    return int(os.getenv("MAX_BYTES_BILLED", DEFAULT_MAX_BYTES_BILLED))
+
 # --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
@@ -191,7 +199,10 @@ def main() -> int:
     from google.cloud import bigquery
 
     try:
-        client = bigquery.Client(project=args.project, location=args.location)
+        client = bigquery.Client(
+            project=args.project, location=args.location,
+            default_query_job_config=bigquery.QueryJobConfig(
+                maximum_bytes_billed=max_bytes_billed()))
 
         # 1. Layer datasets (idempotent). A dataset's location can never change.
         #    get first, create only if missing: the scheduled pipeline's service

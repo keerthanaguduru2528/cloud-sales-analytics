@@ -12,6 +12,7 @@ Automated sales analytics pipeline on **Google BigQuery (raw / staging / analyti
 | 4. Star schema (fact + 4 dimensions), keys, constraints, integrity tests | ✅ |
 | 5. Analytics marts (6) + 15 documented analytical queries + reconciliation tests | ✅ |
 | 6. Weekly automation (GitHub Actions + keyless WIF auth), monitoring views, CI | ✅ |
-| 7. Optimisation benchmark + cost controls | ⏳ |
+| 7. Measured optimisation benchmark, cost guards, security & cost documentation | ✅ |
+| 8. Looker Studio dashboard | ⏳ |
 
 Setup: see [docs/setup_guide.md](docs/setup_guide.md).
