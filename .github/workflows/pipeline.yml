@@ -74,7 +74,7 @@ jobs:
           if [ -n "$SECRET_KAGGLE_KEY" ]; then
             export KAGGLE_USERNAME="$SECRET_KAGGLE_USERNAME" KAGGLE_KEY="$SECRET_KAGGLE_KEY"
           fi
-          pip install kaggle
+          pip install kaggle six
           mkdir -p data/raw_local
           kaggle datasets download -d fatihilhan/global-superstore-dataset -p data/raw_local --unzip
           csv_count=$(ls data/raw_local/*.csv | wc -l)
