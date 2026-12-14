@@ -20,8 +20,8 @@ only the volume changes.
 |---|---|---|---|
 | **Column selection** | All SQL (no `SELECT *` in pipeline or queries) | BigQuery is columnar and bills only for columns read. `LIMIT` does **not** reduce bytes. | S1 |
 | **Partitioning** (`order_month`, integer range, ADR-005) | `fact_sales`, `mart_sales_enriched` | A filter on the partition column lets BigQuery skip whole partitions (**partition pruning**). One month = 1/48 of the data. | S2, S5 |
-| **Partition-aware filters** | Queries filter `order_month`, not just `order_date` | Pruning only happens when the filter is on the partitioning column itself. | S3 |
-| **Clustering** (`order_date, region_key, product_key` on the fact; `market, category, sub_category` on the benchmark/mart) | fact, marts | Data is stored sorted by the cluster columns, so blocks that cannot match are skipped (**block pruning**). | S4, S5 |
+| **Partition-aware filters** | Queries filter `order_month`, not just `order_date` | Filtering on the partition column *guarantees* pruning. (Measured: an `order_date` filter was pruned too here, but that is not guaranteed.) | S3 |
+| **Clustering** (`order_date, region_key, product_key` on the fact; `market, category, sub_category` on the benchmark/mart) | fact, marts | Data is stored sorted by the cluster columns, so blocks that cannot match are skipped (**block pruning**). Measured: little effect at this scale (see §5). | S4, S5 |
 | **Pre-aggregated marts** | `mart_kpi_monthly`, `mart_region_yearly`, … | The dashboard reads 48 monthly rows instead of re-aggregating 51 k lines on every chart. | (pipeline design) |
 | **Aggregate before join** | q03, q06, marts | Joins run on thousands of aggregated rows instead of every line. | (query design) |
 | **Resolve partitions once** | `DECLARE latest_ingest_date` in staging/DQ | A constant filter guarantees raw-layer partition pruning; a subquery filter may not. | (pipeline design) |
@@ -46,7 +46,45 @@ disabled). In the BigQuery console, open a job's **Execution details** tab to se
 plan stage by stage: records read per stage, time spent waiting/reading/computing/writing,
 and whether a stage was skewed.
 
-## 5. Reproducing the benchmark
+## 5. Measured findings (synthetic 40× data, 2,051,560 rows, 425 MB per table)
+
+| # | Optimisation | MB processed (before → after) | Processed saving | MB billed (before → after) | Billed saving |
+|---|---|---|---|---|---|
+| S1 | Select 2 columns instead of `SELECT *` | 425.24 → 64.77 | **84.8%** | 425.72 → 65.01 | **84.7%** |
+| S2 | Partition pruning (one month) | 49.24 → 2.07 | **95.8%** | 49.28 → 10.49 | **78.7%** (10 MB minimum) |
+| S3 | `order_date` vs `order_month` filter, same partitioned table | 2.07 → 2.07 | 0% | 10.49 → 10.49 | 0% |
+| S4 | Clustering (market + category) | 74.82 → 72.45 | 3.2% | 75.50 → 73.40 | 2.8% |
+| S5 | Dashboard query (partitions + clustering) | 124.06 → 38.58 | **68.9%** | 124.78 → 38.80 | **68.9%** |
+| S6 | Control, no filter | 63.30 → 63.30 | 0% (expected) | 63.96 → 63.96 | 0% |
+| G1 | `maximum_bytes_billed` cap on `SELECT *` | n/a | blocked | n/a | **0 bytes billed** |
+
+Full per-query details (dry-run estimates, slot-ms, stages, timings):
+[benchmark_results.md](benchmark_results.md).
+
+**What the measurements show**
+
+1. **Column selection and partition pruning deliver the big savings**, around 85–96% fewer bytes.
+2. **The 10 MB billing minimum caps the benefit on small scans.** S2 read 2.07 MB but was
+   billed 10.49 MB.
+3. **Clustering barely helped here (3%), contrary to the initial expectation.** Monthly
+   partitioning splits 425 MB into ~9 MB partitions, and clustering only sorts *within*
+   a partition, which is too little data to form many skippable blocks. Google's guidance is
+   to prefer clustering over partitioning when partitions would be small (roughly under
+   10 GB each).
+4. **`order_date` filters were pruned as well as `order_month` filters (S3), also contrary to
+   the initial expectation**, most likely through storage metadata, since each partition
+   holds only one month of dates. The design still filters on `order_month`, the only form
+   of pruning BigQuery guarantees.
+5. **Timings (~0.2 s for every query) show no meaningful difference at this volume.** Bytes
+   scanned, which drive on-demand cost, are the decision metric.
+
+**Design implication.** For this project's real volume (~15 MB), monthly partitioning is
+kept because it is required by the sandbox constraint (ADR-005) and demonstrably prunes
+date-range queries. At production scale, the layout should be re-evaluated against the
+"~10 GB per partition" guidance: for example yearly partitions plus clustering, or
+clustering only.
+
+## 6. Reproducing the benchmark
 
 ```powershell
 python benchmark/run_benchmark.py            # build tables (40 copies, ~1 min) + measure

@@ -1,4 +1,4 @@
-﻿"""Tests for benchmark/run_benchmark.py (fake BigQuery; no cloud access)."""
+"""Tests for benchmark/run_benchmark.py (fake BigQuery; no cloud access)."""
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -101,7 +101,7 @@ def test_end_to_end_writes_measured_report(monkeypatch, tmp_path):
     for s in rb.SCENARIOS:
         assert f"| {s['id']} |" in md
     assert "Blocked before execution (bytesBilledLimitExceeded)" in md
-    csv_lines = (tmp_path / "results.csv").read_text().strip().splitlines()
+    csv_lines = (tmp_path / "results.csv").read_text(encoding="utf-8").strip().splitlines()
     assert len(csv_lines) == 1 + 2 * len(rb.SCENARIOS)
 
 

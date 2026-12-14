@@ -73,9 +73,10 @@ SCENARIOS = [
                      "WHERE order_date BETWEEN '2014-12-01' AND '2014-12-31'"),
         "optimized": ("filter on order_month (partitioned table)",
                       f"SELECT SUM(sales) AS revenue FROM {OPT} WHERE order_month = 201412"),
-        "lesson": "Same table, same answer: pruning only happens when the filter is on the "
-                  "partitioning column itself. A filter on another date column scans every "
-                  "partition.",
+        "lesson": "Measured on this data: BigQuery skipped the other months for the order_date "
+                  "filter too, most likely via storage metadata (each monthly partition holds only "
+                  "that month's dates). That behaviour is not guaranteed; filtering on the "
+                  "partition column is the reliable way to get pruning.",
     },
     {
         "id": "S4", "title": "Clustering: one market and category",
@@ -86,8 +87,10 @@ SCENARIOS = [
         "optimized": ("market + category filter (clustered)",
                       f"SELECT SUM(sales) AS revenue FROM {OPT} "
                       "WHERE market = 'EU' AND category = 'Technology'"),
-        "lesson": "Clustered data is stored sorted, so BigQuery skips blocks that cannot "
-                  "match. Note the dry-run ESTIMATE does not foresee this saving.",
+        "lesson": "Measured on this data: a small saving only. Clustering works inside each "
+                  "partition, and monthly partitions here hold ~9 MB, too small to be split into "
+                  "many blocks that could be skipped. Google recommends clustering instead of "
+                  "partitioning when partitions would be small (roughly < 10 GB each).",
     },
     {
         "id": "S5", "title": "Dashboard query: one year, one market, by category",
