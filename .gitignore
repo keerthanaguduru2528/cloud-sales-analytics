@@ -1,0 +1,27 @@
+# --- Secrets: never commit credentials ---
+.env
+*.pem
+*.key
+*-key.json
+*credentials*.json
+service-account*.json
+application_default_credentials.json
+
+# --- Data: only data/sample/ is committed ---
+data/raw_local/
+*.csv
+!data/sample/*.csv
+reports/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

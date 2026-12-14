@@ -1,0 +1,13 @@
+# Cloud-Based Sales Reporting & Analytics Platform (Google Cloud)
+
+> 🚧 Work in progress. A full README with architecture diagram, results and dashboard link comes in the final phase.
+
+Automated sales analytics pipeline on **Google BigQuery (raw / staging / analytics layers) → Looker Studio**, with validation gates, data-quality quarantine, automated rebuilds, and measured cost/performance optimisation. Runs entirely on the **BigQuery sandbox at zero cost**; the billing-enabled Cloud Storage path is designed and documented ([ADR-001](architecture/architecture.md)).
+
+| Phase | Status |
+|---|---|
+| 1. Architecture, requirements, dataset, GCP setup | ✅ |
+| 2. Validation & profiling, sandbox ingestion into BigQuery raw layer | ✅ |
+| 3. Staging layer + data quality framework | ⏳ |
+
+Setup: see [docs/setup_guide.md](docs/setup_guide.md).
