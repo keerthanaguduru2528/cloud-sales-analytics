@@ -40,6 +40,19 @@ bq query --use_legacy_sql=false "SELECT _ingest_date, COUNT(*) AS rows FROM sale
 bq query --use_legacy_sql=false "SELECT ingest_date, row_count_file, row_count_loaded, reconciled FROM sales_dq.ingestion_log ORDER BY loaded_at DESC"
 ```
 
+## 4. Run the SQL pipeline (staging + data quality + tests)
+```powershell
+python pipeline/run_pipeline.py --list     # show the plan
+python pipeline/run_pipeline.py            # run everything
+```
+Verify:
+```powershell
+bq query --use_legacy_sql=false "SELECT COUNT(*) AS clean FROM sales_staging.stg_sales"
+bq query --use_legacy_sql=false "SELECT row_id, order_id, dq_reasons_text, sales FROM sales_staging.stg_sales_rejected"
+bq query --use_legacy_sql=false "SELECT rule_id, severity, violations, status FROM sales_dq.dq_results_latest ORDER BY status, rule_id"
+bq query --use_legacy_sql=false "SELECT step_order, sql_file, status, duration_s, bytes_processed FROM sales_dq.pipeline_runs ORDER BY started_at DESC LIMIT 5"
+```
+
 ## Appendix: production path (requires billing, not deployed)
 ```bash
 gcloud storage buckets create gs://${PROJECT_ID}-sales-lake --location=asia-south1 \

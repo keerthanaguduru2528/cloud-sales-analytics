@@ -8,6 +8,7 @@ Automated sales analytics pipeline on **Google BigQuery (raw / staging / analyti
 |---|---|
 | 1. Architecture, requirements, dataset, GCP setup | ✅ |
 | 2. Validation & profiling, sandbox ingestion into BigQuery raw layer | ✅ |
-| 3. Staging layer + data quality framework | ⏳ |
+| 3. Staging layer, quarantine, data-quality framework, pipeline runner | ✅ |
+| 4. Star schema + analytics marts | ⏳ |
 
 Setup: see [docs/setup_guide.md](docs/setup_guide.md).

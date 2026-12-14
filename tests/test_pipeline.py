@@ -1,0 +1,143 @@
+"""Tests for pipeline/run_pipeline.py and the SQL files it runs. Run: pytest -q"""
+import re
+import sys
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "pipeline"))
+
+import run_pipeline as rp  # noqa: E402
+
+
+# --------------------------------------------------------------------------- #
+# Manifest + SQL syntax
+# --------------------------------------------------------------------------- #
+def test_manifest_files_exist_and_stages_are_ordered():
+    for _, f in rp.PIPELINE:
+        assert (ROOT / f).is_file(), f
+    stage_positions = [rp.STAGES.index(s) for s, _ in rp.PIPELINE]
+    assert stage_positions == sorted(stage_positions)
+
+
+@pytest.mark.parametrize("sql_file", [f for _, f in rp.PIPELINE if "tests/" not in f])
+def test_sql_parses_as_bigquery(sql_file):
+    sqlglot = pytest.importorskip("sqlglot")
+    statements = sqlglot.parse((ROOT / sql_file).read_text(), read="bigquery")
+    assert statements
+
+
+def test_assertions_parse_as_bigquery():
+    sqlglot = pytest.importorskip("sqlglot")
+    body = re.sub(r"--[^\n]*", "", (ROOT / "tests/data_quality_tests.sql").read_text())
+    asserts = [s.strip() for s in body.split(";") if s.strip()]
+    assert len(asserts) >= 8
+    for a in asserts:
+        m = re.match(r"ASSERT\s+(.*)\s+AS\s+'([^']*)'\s*$", a, re.S)
+        assert m, a[:60]
+        sqlglot.parse_one("SELECT " + m.group(1), read="bigquery")
+
+
+def test_reason_codes_in_staging_are_catalogued():
+    staging = (ROOT / "sql/staging/01_stg_sales_validated.sql").read_text()
+    rules = (ROOT / "sql/data_quality/01_dq_rules.sql").read_text()
+    used = set(re.findall(r"'([A-Z_]{5,})',\s+NULL\)", staging))
+    catalogued = set(re.findall(r"\('([A-Z_]+)',\s+'ROW'", rules))
+    assert used and used == catalogued
+
+
+def test_staging_never_uses_dml():
+    for _, f in rp.PIPELINE:
+        sql = re.sub(r"--[^\n]*", "", (ROOT / f).read_text()).upper()
+        for kw in ("INSERT ", "UPDATE ", "DELETE ", "MERGE "):
+            assert kw not in sql, f"{kw.strip()} in {f}: not allowed in the sandbox"
+
+
+# --------------------------------------------------------------------------- #
+# Runner control flow with a fake BigQuery client
+# --------------------------------------------------------------------------- #
+class FakeJob:
+    def __init__(self, rows=None, fail=None):
+        self.job_id = "job-x"
+        self.total_bytes_processed = 10_485_760
+        self.total_bytes_billed = 10_485_760
+        self._rows, self._fail = rows or [], fail
+
+    def result(self):
+        if self._fail:
+            raise RuntimeError(self._fail)
+        return self._rows
+
+
+class FakeRow(dict):
+    def items(self):
+        return super().items()
+
+
+def make_client(dq_rows, fail_on=None):
+    appended = {}
+
+    class Client:
+        def __init__(self, project=None, location=None):
+            pass
+
+        def query(self, sql):
+            if fail_on and fail_on in sql:
+                return FakeJob(fail="boom")
+            if sql.startswith("SELECT * FROM sales_dq.dq_results_latest"):
+                return FakeJob(rows=[FakeRow(r) for r in dq_rows])
+            return FakeJob()
+
+        def load_table_from_json(self, rows, table_id, job_config):
+            appended.setdefault(table_id.split(".")[-1], []).extend(rows)
+            return FakeJob()
+
+    return Client, appended
+
+
+def dq_row(rule, severity, status):
+    return {"dq_run_id": "d1", "evaluated_at": None, "rule_id": rule, "check_level": "TABLE",
+            "column_name": "*", "severity": severity, "action": "x", "rows_checked": 1,
+            "violations": 0 if status == "PASS" else 1, "fail_pct": 0.0,
+            "max_fail_pct": 0.0, "status": status, "observed": None, "description": ""}
+
+
+def run(monkeypatch, client_cls, *extra):
+    monkeypatch.setattr(sys, "argv", ["x", "--project", "proj", *extra])
+    with mock.patch("google.cloud.bigquery.Client", client_cls):
+        return rp.main()
+
+
+def test_full_run_succeeds_and_logs_every_step(monkeypatch):
+    client, appended = make_client([dq_row("ROW_COUNT_RECONCILES", "BLOCKING", "PASS"),
+                                    dq_row("ACCEPTED_MARKET", "WARNING", "FAIL")])
+    assert run(monkeypatch, client) == 0          # WARNING failures don't stop the run
+    assert len(appended["pipeline_runs"]) == len(rp.PIPELINE)
+    assert {r["status"] for r in appended["pipeline_runs"]} == {"SUCCESS"}
+    assert len(appended["dq_results_history"]) == 2
+
+
+def test_failed_step_stops_downstream_and_is_logged(monkeypatch):
+    client, appended = make_client([], fail_on="CREATE OR REPLACE VIEW")
+    assert run(monkeypatch, client) == 1
+    statuses = [r["status"] for r in appended["pipeline_runs"]]
+    assert statuses == ["SUCCESS", "FAILED"]       # nothing after the failure ran
+    assert appended["pipeline_runs"][1]["error"] == "boom"
+
+
+def test_blocking_dq_failure_triggers_gate(monkeypatch):
+    client, appended = make_client([dq_row("ROW_COUNT_RECONCILES", "BLOCKING", "FAIL")])
+    assert run(monkeypatch, client) == 2
+    assert "tests/data_quality_tests.sql" not in [r["sql_file"] for r in appended["pipeline_runs"]]
+
+
+def test_placeholder_project_is_rejected(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["x", "--project", "your-project-id"])
+    assert rp.main() == 3
+
+
+def test_unknown_stage_is_rejected(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["x", "--project", "p", "--steps", "nope"])
+    assert rp.main() == 3

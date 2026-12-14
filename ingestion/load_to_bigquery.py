@@ -182,8 +182,9 @@ def main() -> int:
     if args.dry_run:
         print("\nDRY RUN - nothing created or loaded.")
         return EXIT_OK
-    if not args.project:
-        print("ERROR: set GCP_PROJECT_ID in .env or pass --project.", file=sys.stderr)
+    if (args.project or "") in {"", "your-project-id"}:
+        print("ERROR: GCP_PROJECT_ID is missing or still the placeholder. Edit .env.",
+              file=sys.stderr)
         return EXIT_GATE
 
     from google.api_core import exceptions as gexc

@@ -46,3 +46,37 @@ owner chose not to link billing. Without billing:
 
 **Moving to production** would require linking billing, creating the bucket
 (see `docs/setup_guide.md`, appendix), and switching raw ingestion to GCS + external tables.
+
+### ADR-002: Identify products by `product_id` + `product_name`
+**Status:** Accepted, 2026-12-14
+
+**Context.** Profiling found 457 `product_id` values that map to more than one
+`product_name`. The source system reused IDs for different products.
+
+**Decision.** Staging builds `product_nk = product_id || '|' || product_name`. The
+product dimension (Phase 5) is keyed on this natural key; `product_id` stays as an
+attribute for traceability.
+
+**Consequences.** Product-level revenue is never merged across different products
+that happen to share an ID. "Top 10 products" is computed on `product_nk`.
+
+### ADR-003: Quarantine instead of delete; staging contract as views
+**Status:** Accepted, 2026-12-14
+
+**Decision.** `stg_sales_validated` keeps every source row with `dq_reasons` and
+`is_valid`. Two views form the contract: `stg_sales` (valid rows) and
+`stg_sales_rejected` (quarantined rows with reason codes and original raw values).
+
+**Why views.** No extra storage (the sandbox has a 10 GiB lifetime limit) and the
+two outputs can never drift apart. Invariant, enforced by a SQL test:
+`raw rows = clean rows + quarantined rows`.
+
+### ADR-004: Python runner as orchestrator
+**Status:** Accepted, 2026-12-14
+
+**Context.** Scheduled queries need the Data Transfer Service (unavailable in the sandbox).
+
+**Decision.** `pipeline/run_pipeline.py` runs SQL files in dependency order, stops at the
+first failure, logs every step to `sales_dq.pipeline_runs`, appends DQ results to
+`sales_dq.dq_results_history`, and fails the run if a BLOCKING rule fails.
+Phase 7 schedules this same runner in GitHub Actions.
