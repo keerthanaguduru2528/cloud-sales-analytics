@@ -72,7 +72,16 @@ CATEGORICAL_COLUMNS = ["ship_mode", "segment", "market", "region", "category",
                        "sub_category", "order_priority"]
 
 # Formats seen in different copies of the dataset. Best match is auto-selected.
-CANDIDATE_DATE_FORMATS = ["%d-%m-%Y", "%m/%d/%Y", "%Y-%m-%d", "%d/%m/%Y", "%m-%d-%Y"]
+CANDIDATE_DATE_FORMATS = [
+    "%Y-%m-%d %H:%M:%S.%f",   # 2014-06-18 00:00:00.000  (fatihilhan Kaggle copy)
+    "%Y-%m-%d %H:%M:%S",      # 2014-06-18 00:00:00
+    "%Y-%m-%d",
+    "%d-%m-%Y", "%m/%d/%Y", "%d/%m/%Y", "%m-%d-%Y",
+    "%m/%d/%Y %H:%M",
+]
+# Below this share of parseable values the FORMAT is wrong (a contract problem),
+# not individual rows -> block ingestion instead of quarantining every row.
+MIN_DATE_PARSE_RATE = 0.95
 NULL_TOKENS = {"", "na", "n/a", "null", "none", "nan", "-"}
 ENCODINGS_TO_TRY = ["utf-8-sig", "cp1252", "latin-1"]  # latin-1 never fails -> last
 
@@ -209,6 +218,11 @@ def validate(path: Path) -> tuple[dict, pd.DataFrame | None]:
     for c in DATE_COLUMNS:
         info = detect_date_format(df[c])
         report["date_formats"][c] = info
+        checks.append(check(f"{c}_format_recognised", "BLOCKING",
+                            0 if info["parse_rate"] >= MIN_DATE_PARSE_RATE else 1,
+                            f"Best format {info['format']} parses {info['parse_rate']:.1%} "
+                            f"(minimum {MIN_DATE_PARSE_RATE:.0%})",
+                            df[c].dropna().head(5).tolist()))
         parsed[c] = pd.to_datetime(df[c], format=info["format"], errors="coerce")
         bad_dates = df[c].notna() & parsed[c].isna()
         checks.append(check(f"{c}_parseable", "WARNING", bad_dates.sum(),

@@ -54,7 +54,7 @@ def test_row_level_issues_are_reported_not_blocking(tmp_path):
         row(6, oid="CA-6", cat=" technology"),             # inconsistent label
         row(7, oid="CA-7", profit="-50"),                  # legit loss
         row(8),                                            # duplicate of row 1
-    ]
+    ] + [row(100 + i, oid=f"OK-{i}", pid=f"P-{i}") for i in range(30)]  # clean bulk
     report, _ = validate(write(tmp_path, lines))
     assert report["status"] == "PASS"  # nothing structural is wrong
     assert failed(report, "quantity_positive") == 1
@@ -135,3 +135,18 @@ def test_raw_table_is_partitioned_and_load_truncates_partition_only():
     cfg = lb.build_load_config(schema)
     assert cfg.write_disposition == "WRITE_TRUNCATE"
     assert cfg.max_bad_records == 0
+
+
+def test_timestamp_style_dates_are_recognised(tmp_path):
+    p = write(tmp_path, [row(1, od="2014-06-18 00:00:00.000", sd="2014-06-20 00:00:00.000")])
+    report, _ = validate(p)
+    assert report["status"] == "PASS"
+    assert report["date_formats"]["order_date"]["format"] == "%Y-%m-%d %H:%M:%S.%f"
+    assert report["date_range"]["order_date"] == ["2014-06-18", "2014-06-18"]
+
+
+def test_unrecognised_date_format_blocks(tmp_path):
+    p = write(tmp_path, [row(1, od="June 18th 2014"), row(2, oid="CA-2", od="18th of June")])
+    report, _ = validate(p)
+    assert report["status"] == "FAIL"
+    assert failed(report, "order_date_format_recognised") == 1
