@@ -88,6 +88,8 @@ def main() -> int:
             # Cache disabled so bytes/time reflect real work, not a cached result.
             job = client.query(sql, job_config=bigquery.QueryJobConfig(use_query_cache=False))
             result = job.result()
+            # Column names come from the RESULT, not the job: job.schema can be None
+            # depending on the client library version / query path.
             cols = [field.name for field in (result.schema or [])]
             rows = list(result)
         except Exception as e:  # noqa: BLE001
@@ -96,6 +98,7 @@ def main() -> int:
             failures += 1
             continue
         secs = time.perf_counter() - t0
+
         with open(OUT_DIR / f"{f.stem}.csv", "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             w.writerow(cols)

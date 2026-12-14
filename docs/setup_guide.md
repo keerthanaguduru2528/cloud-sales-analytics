@@ -66,6 +66,17 @@ python pipeline/run_queries.py                  # 15 queries -> reports/query_re
 Get-Content reports\query_results\SUMMARY.md
 ```
 
+## 7. Automation (GitHub Actions, keyless)
+```powershell
+python infra/setup_github_access.py --repo OWNER/cloud-sales-analytics --dry-run
+python infra/setup_github_access.py --repo OWNER/cloud-sales-analytics
+```
+Then in GitHub → Settings → Secrets and variables → Actions:
+- **Variables:** `GCP_PROJECT_ID`, `BQ_LOCATION`, `WIF_PROVIDER`, `WIF_SERVICE_ACCOUNT` (printed by the script)
+- **Secrets:** `KAGGLE_USERNAME` + `KAGGLE_KEY` (or `KAGGLE_API_TOKEN`)
+
+Run it: Actions → *Weekly sales pipeline* → *Run workflow*. Details: [automation.md](automation.md).
+
 ## Appendix: production path (requires billing, not deployed)
 ```bash
 gcloud storage buckets create gs://${PROJECT_ID}-sales-lake --location=asia-south1 \

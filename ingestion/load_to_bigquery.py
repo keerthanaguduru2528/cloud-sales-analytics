@@ -194,10 +194,15 @@ def main() -> int:
         client = bigquery.Client(project=args.project, location=args.location)
 
         # 1. Layer datasets (idempotent). A dataset's location can never change.
+        #    get first, create only if missing: the scheduled pipeline's service
+        #    account has dataset-level access only, not project-wide create rights.
         for name, desc in LAYER_DATASETS.items():
-            ds = bigquery.Dataset(f"{args.project}.{name}")
-            ds.location, ds.description = args.location, desc
-            ds = client.create_dataset(ds, exists_ok=True)
+            try:
+                ds = client.get_dataset(f"{args.project}.{name}")
+            except gexc.NotFound:
+                ds = bigquery.Dataset(f"{args.project}.{name}")
+                ds.location, ds.description = args.location, desc
+                ds = client.create_dataset(ds)
             if ds.location.lower() != args.location.lower():
                 print(f"ERROR: dataset {name} exists in {ds.location}, not {args.location}.",
                       file=sys.stderr)

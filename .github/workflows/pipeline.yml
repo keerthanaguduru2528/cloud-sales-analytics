@@ -1,0 +1,122 @@
+# =============================================================================
+# Weekly sales pipeline: ingest -> validate -> load -> transform -> test -> marts
+# -----------------------------------------------------------------------------
+# Schedule : Mondays 01:17 UTC (06:47 IST). Weekly because the source data is
+#            static history; a weekly run keeps the data fresh and resets the
+#            BigQuery sandbox's 60-day expiry, and stays far inside the free tier.
+#            Minute 17 avoids the top-of-hour rush when GitHub delays scheduled runs.
+# Auth     : Workload Identity Federation (OIDC). No service-account key exists
+#            anywhere: GitHub proves the run's identity to Google per run.
+# Failure  : any failing step fails the job -> GitHub emails the repo owner;
+#            reports are uploaded either way for diagnosis.
+# =============================================================================
+name: Weekly sales pipeline
+
+on:
+  schedule:
+    - cron: "17 1 * * 1"
+  workflow_dispatch:
+    inputs:
+      skip_ingest:
+        description: "Skip the Kaggle download/load and only rebuild from the current raw data"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write          # required to request the OIDC token for Workload Identity Federation
+
+concurrency:
+  group: sales-pipeline    # never run two pipelines against the same tables at once
+  cancel-in-progress: false
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      BQ_LOCATION: ${{ vars.BQ_LOCATION }}
+      HAS_KAGGLE: ${{ secrets.KAGGLE_KEY != '' || secrets.KAGGLE_API_TOKEN != '' }}
+      SOURCE_CSV: data/raw_local/global_superstore.csv
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unit tests (no cloud access)
+        run: pytest -q
+
+      - name: Authenticate to Google Cloud (keyless, Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+
+      - name: Download source data from Kaggle
+        if: ${{ env.HAS_KAGGLE == 'true' && !inputs.skip_ingest }}
+        env:
+          SECRET_KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          SECRET_KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          SECRET_KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          # Export only the credentials that are actually set (unset secrets arrive as "").
+          if [ -n "$SECRET_KAGGLE_API_TOKEN" ]; then export KAGGLE_API_TOKEN="$SECRET_KAGGLE_API_TOKEN"; fi
+          if [ -n "$SECRET_KAGGLE_KEY" ]; then
+            export KAGGLE_USERNAME="$SECRET_KAGGLE_USERNAME" KAGGLE_KEY="$SECRET_KAGGLE_KEY"
+          fi
+          pip install kaggle
+          mkdir -p data/raw_local
+          kaggle datasets download -d fatihilhan/global-superstore-dataset -p data/raw_local --unzip
+          csv_count=$(ls data/raw_local/*.csv | wc -l)
+          if [ "$csv_count" -ne 1 ]; then echo "Expected exactly 1 CSV, found $csv_count"; exit 1; fi
+          mv data/raw_local/*.csv "$SOURCE_CSV"
+          ls -l "$SOURCE_CSV"
+
+      - name: Validate source file (blocking gate)
+        if: ${{ env.HAS_KAGGLE == 'true' && !inputs.skip_ingest }}
+        run: python ingestion/validate_data.py "$SOURCE_CSV"
+
+      - name: Load raw layer (idempotent, reconciled)
+        if: ${{ env.HAS_KAGGLE == 'true' && !inputs.skip_ingest }}
+        run: python ingestion/load_to_bigquery.py "$SOURCE_CSV"
+
+      - name: Warn when ingestion is skipped
+        if: ${{ env.HAS_KAGGLE != 'true' || inputs.skip_ingest }}
+        run: echo "::warning::Ingestion skipped (no Kaggle secret or skip_ingest=true). Raw data expires 60 days after its last load in the sandbox."
+
+      - name: Transform, test and build marts (DQ-gated)
+        run: python pipeline/run_pipeline.py
+
+      - name: Run the 15 analytical queries
+        run: python pipeline/run_queries.py
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## Sales pipeline run"
+            echo ""
+            echo "- Project: \`$GCP_PROJECT_ID\` (${BQ_LOCATION})"
+            echo "- Trigger: ${{ github.event_name }}"
+            echo ""
+            if [ -f reports/query_results/SUMMARY.md ]; then cat reports/query_results/SUMMARY.md; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-reports-${{ github.run_id }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 30

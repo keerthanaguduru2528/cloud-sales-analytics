@@ -72,6 +72,12 @@ table_results AS (
   FROM raw_snapshot AS raw, clean AS c, validated AS v
 
   UNION ALL
+  -- An expired or truncated raw partition must never silently rebuild empty marts.
+  SELECT 'MIN_ROW_COUNT', raw.row_count, IF(raw.row_count >= 1000, 0, 1),
+         FORMAT('%d rows in latest raw snapshot', raw.row_count)
+  FROM raw_snapshot AS raw
+
+  UNION ALL
   SELECT 'SALES_TOTAL_RECONCILES', raw.row_count,
          IF(ABS(COALESCE(raw.sales_total, 0) - COALESCE(v.sales_total, 0)) < 0.01, 0, 1),
          FORMAT('raw=%s validated=%s', CAST(raw.sales_total AS STRING), CAST(v.sales_total AS STRING))

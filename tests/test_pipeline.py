@@ -189,3 +189,34 @@ def test_required_techniques_are_covered():
                "DENSE_RANK()", "LAG(", "LEAD(", "ROW_NUMBER()", "QUALIFY",
                "(SELECT", "DATE_DIFF", "EXTRACT(", "SUM(", "COUNT(DISTINCT"):
         assert kw in allsql, f"technique not demonstrated: {kw}"
+
+
+def test_query_runner_reads_columns_from_result_not_job(monkeypatch, tmp_path):
+    """Regression: job.schema is None in google-cloud-bigquery 3.x; schema lives on the result."""
+    from types import SimpleNamespace as NS
+    sys.path.insert(0, str(ROOT / "pipeline"))
+    import run_queries as rq
+
+    class Result(list):
+        schema = [NS(name="year_month"), NS(name="revenue")]
+
+    class Job:
+        schema = None                      # what the real library returned
+        total_bytes_processed = total_bytes_billed = 10_485_760
+
+        def result(self):
+            return Result([{"year_month": "2014-01", "revenue": 100}])
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        def query(self, sql, job_config=None):
+            return Job()
+
+    monkeypatch.setattr(rq, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["x", "--project", "p", "--only", "q01"])
+    with mock.patch("google.cloud.bigquery.Client", Client):
+        assert rq.main() == 0
+    assert (tmp_path / "q01_revenue_by_month.csv").read_text().startswith("year_month,revenue")
+    assert "| q01_revenue_by_month | OK | 1 |" in (tmp_path / "SUMMARY.md").read_text()

@@ -25,3 +25,6 @@ venv/
 Thumbs.db
 .vscode/
 .idea/
+
+# GitHub Actions auth writes a temporary credential config here; never commit it
+gha-creds-*.json

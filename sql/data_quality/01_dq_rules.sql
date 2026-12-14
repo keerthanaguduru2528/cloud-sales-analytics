@@ -38,6 +38,7 @@ FROM UNNEST([
   ('DUPLICATE_LINE',        'ROW', '*',           'identical to an earlier line on every business column', 'WARNING', 'QUARANTINE', 1.0),
 
   -- ---------- Table-level rules ----------
+  ('MIN_ROW_COUNT',         'TABLE', '*',       'latest raw snapshot has >= 1,000 rows (guards against empty/truncated loads)', 'BLOCKING', 'FAIL_PIPELINE', 0.0),
   ('ROW_COUNT_RECONCILES',  'TABLE', '*',       'raw rows = clean rows + quarantined rows',         'BLOCKING', 'FAIL_PIPELINE', 0.0),
   ('SALES_TOTAL_RECONCILES','TABLE', 'sales',   'SUM(sales) raw = SUM(sales) validated (all rows)', 'BLOCKING', 'FAIL_PIPELINE', 0.0),
   ('ROW_ID_UNIQUE_IN_CLEAN','TABLE', 'row_id',  'row_id is unique in stg_sales',                     'BLOCKING', 'FAIL_PIPELINE', 0.0),
